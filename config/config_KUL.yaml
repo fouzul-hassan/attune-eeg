@@ -1,0 +1,49 @@
+defaults:
+  - _self_
+  - override hydra/job_logging: disabled
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+# Log
+seed: 777
+
+# dataset
+log_dir: ./logs
+metadata_path: /data/KUL/metadata/cross_trial_4-1_5s.csv
+audio_dir: /data/KUL/audio
+eeg_dir: /data/KUL/EEG
+audio_sr: 8000
+eeg_sr: 128
+subject_ids: null
+
+# dataloader
+num_workers: 0
+
+# network settings
+extractor:
+  N: 256
+  L: 20
+  B: 64
+  H: 128
+  K: 100
+  R: 6
+
+# optimizer
+train_from_last_checkpoint: false
+clip_grad_norm: 5
+
+stage1:
+  init_lr: 0.0005
+  max_epoch: 50
+  trials_per_batch: 8
+  windows_per_trial: 8
+  min_gap_sec: 2.0
+
+stage2:
+  ign_aug_prob: 0.5
+  init_lr: 0.0003
+  max_epoch: 100
+  batch_size: 8
