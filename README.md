@@ -1,7 +1,9 @@
 # TRUST-TSE
 
-Official PyTorch implementation of the Interspeech 2026 paper
+Official PyTorch implementation of the Interspeech 2026 long paper
 *"Breaking Shortcut Learning for Cross-Trial EEG-Guided Target Speech Extraction via Two-Stage Training"*
+
+[Published paper (ISCA)](https://doi.org/10.21437/Interspeech.2026-595)
 
 
 ## Requirements
@@ -85,8 +87,9 @@ If you find this work useful, please consider citing our paper:
 @inproceedings{shin2026trusttse,
   title     = {Breaking Shortcut Learning for Cross-Trial EEG-Guided Target Speech Extraction via Two-Stage Training},
   author    = {Shin, Wonchul and Choi, Inyong and Lee, Kyogu},
-  booktitle = {Proc. Interspeech 2026},
+  booktitle = {Interspeech 2026 [Long Track]},
   year      = {2026},
-  pages     = {--},
+  pages     = {4374--4383},
+  doi       = {10.21437/Interspeech.2026-595}
 }
 ```
