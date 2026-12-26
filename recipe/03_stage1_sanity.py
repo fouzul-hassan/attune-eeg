@@ -49,28 +49,29 @@ def main():
     OmegaConf.set_struct(args, False)
     args.metadata_path = data / "metadata" / a.fold
     args.audio_dir, args.eeg_dir = data / "audio", data / "EEG"
-    args.device = "cpu"
+    args.device = dev = "cuda" if torch.cuda.is_available() else "cpu"
+    print(f"device: {dev}")
     set_seed(args.seed)
     P, K = args.stage1.trials_per_batch, args.stage1.windows_per_trial
 
     loader = build_dataloader(args, stage=1, partition="train")
     it = iter(loader)
-    eeg, mel_att, mel_ign = next(it)
+    eeg, mel_att, mel_ign = [t.to(dev) for t in next(it)]
     print(f"batch: eeg {tuple(eeg.shape)} mel_att {tuple(mel_att.shape)} mel_ign {tuple(mel_ign.shape)}")
     print(f"eeg mean {eeg.mean():.3g} std {eeg.std():.3g} | mel mean {mel_att.mean():.2f} std {mel_att.std():.2f} "
           f"min {mel_att.min():.1f} max {mel_att.max():.1f}")
 
     # a) visualise just before the net
     fig, ax = plt.subplots(3, 1, figsize=(10, 8))
-    x0 = eeg[0].numpy()
+    x0 = eeg[0].cpu().numpy()
     for c in range(0, 64, 8):
         ax[0].plot(np.arange(len(x0)) / args.eeg_sr, x0[:, c] + c * 0.5 * x0.std() * 2, lw=0.6)
     ax[0].set_title("EEG window 0 (every 8th channel) exactly as fed to the encoder")
-    ax[1].imshow(mel_att[0, 0].numpy(), aspect="auto", origin="lower"); ax[1].set_title("attended mel, window 0")
-    ax[2].imshow(mel_ign[0, 0].numpy(), aspect="auto", origin="lower"); ax[2].set_title("ignored mel, window 0")
+    ax[1].imshow(mel_att[0, 0].cpu().numpy(), aspect="auto", origin="lower"); ax[1].set_title("attended mel, window 0")
+    ax[2].imshow(mel_ign[0, 0].cpu().numpy(), aspect="auto", origin="lower"); ax[2].set_title("ignored mel, window 0")
     fig.tight_layout(); fig.savefig(out / "batch_before_net.png", dpi=110); plt.close(fig)
 
-    enc_e, enc_a = EEGEncoder(), AudioEncoder()
+    enc_e, enc_a = EEGEncoder().to(dev), AudioEncoder().to(dev)
     n_e = sum(p.numel() for p in enc_e.parameters()); n_a = sum(p.numel() for p in enc_a.parameters())
     print(f"params: EEG encoder {n_e:,}  audio encoder {n_a:,}")
 
@@ -79,7 +80,7 @@ def main():
     with torch.no_grad():
         ls = []
         for i in range(5):
-            e, ma, _ = (eeg, mel_att, mel_ign) if i == 0 else next(it)
+            e, ma, _ = (eeg, mel_att, mel_ign) if i == 0 else [t.to(dev) for t in next(it)]
             ze, za = enc_e(e), interp(enc_e(e), enc_a(ma))
             ls.append(loss_nce(ze, za, trials_per_batch=P, windows_per_trial=K).item())
             cos = (ze * za).sum(-1).mean(-1)
@@ -101,7 +102,7 @@ def main():
 
     # d) overfit one batch
     set_seed(args.seed)
-    enc_e, enc_a = EEGEncoder(), AudioEncoder()
+    enc_e, enc_a = EEGEncoder().to(dev), AudioEncoder().to(dev)
     for m in (enc_e, enc_a):
         m.train()
         for mod in m.modules():
@@ -119,7 +120,7 @@ def main():
                 # within-trial retrieval accuracy (the task the loss optimises)
                 E = torch.nn.functional.normalize(ze, dim=-1).reshape(P, K, -1)
                 A = torch.nn.functional.normalize(za, dim=-1).reshape(P, K, -1)
-                ret = (torch.matmul(E, A.transpose(1, 2)).argmax(-1) == torch.arange(K)).float().mean().item()
+                ret = (torch.matmul(E, A.transpose(1, 2)).argmax(-1) == torch.arange(K, device=dev)).float().mean().item()
             hist.append((step, loss.item(), acc, ret))
             print(f"[d] step {step:4d} loss {loss.item():.4f}  att>ign {acc*100:5.1f}%  within-trial retrieval {ret*100:5.1f}%",
                   flush=True)

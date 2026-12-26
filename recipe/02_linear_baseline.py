@@ -66,6 +66,22 @@ def corr(a, b):
 
 
 def main():
+    import sys
+    if "--fold" in sys.argv and sys.argv[sys.argv.index("--fold") + 1] == "all":
+        i = sys.argv.index("--fold") + 1
+        data = Path(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else Path("../data/KUL")
+        folds = sorted(f.name for f in (data / "metadata").glob("*.csv"))
+        accs = []
+        for f in folds:
+            sys.argv[i] = f
+            print(f"\n##### {f}")
+            accs.append(run())
+        print("\nALL FOLDS test acc:", [round(x, 1) for x in accs], f"mean {np.mean(accs):.1f} std {np.std(accs):.1f}")
+        return
+    run()
+
+
+def run():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="../data/KUL")
     ap.add_argument("--fold", default="cross_trial_4-1_5s.csv")
@@ -144,6 +160,7 @@ def main():
     for k, (m, sd) in summ.items():
         print(f"  {k:11s} {m:5.1f} ({sd:.1f})")
     json.dump(dict(fold=a.fold, per_subject=results, summary=summ), open(out / f"{a.fold}.json", "w"), indent=1)
+    return summ["test"][0]
 
 
 if __name__ == "__main__":

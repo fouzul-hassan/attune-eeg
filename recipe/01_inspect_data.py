@@ -76,8 +76,9 @@ def main():
         hops = Counter(np.round(np.diff(sorted(v)), 3)[0] for v in st.values() if len(v) > 1)
         P(f"  hop between windows (s): {dict(hops)}  -> windows overlap by {5 - min(hops)} s")
         # balance: which track (ear/side?) is attended in test
-        att_tracks = Counter(r["att_wav"].split("_")[1] for r in rows if r["part"] == "test")
-        P(f"  test attended-track balance: {dict(att_tracks)}")
+        for p in ("train", "val", "test"):
+            att_tracks = Counter(r["att_wav"].split("_")[1] for r in rows if r["part"] == p)
+            P(f"  {p:5s} attended-track balance: {dict(att_tracks)}")
         fold_summary[f.name] = dict(parts)
 
     # ---------- 2. EEG ----------
@@ -161,9 +162,10 @@ def main():
     for (s, t), w in sorted(seen.items(), key=lambda k: (int(k[0][0]), int(k[0][1]))):
         de = eeg[f"S{s}"][f"Tra{t}"].shape[0] / a.eeg_sr
         da = sf.info(data / "audio" / w).duration
-        if abs(de - da) > 1.0:
+        if de > da + 0.5:  # EEG must not outlast its audio; audio beyond the EEG is just unused
             mism.append((s, t, round(de, 1), round(da, 1)))
-    P(f"trials where EEG and audio durations differ by >1 s: {mism[:10] or 'none'} ({len(mism)} total)")
+    P(f"trials where EEG is longer than its audio: {mism[:10] or 'none'} ({len(mism)} total); "
+      f"EEG lengths {sorted({eeg[f'S{s}'][f'Tra{t}'].shape[0] / a.eeg_sr for (s, t) in seen})} s (audio after that is unused)")
 
     # ---------- 5. the signal we hope to find: envelope tracking ----------
     P("\n=== 5. DOES EEG TRACK THE ATTENDED ENVELOPE? (crude, no learning) ===")

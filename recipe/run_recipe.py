@@ -67,6 +67,7 @@ def main():
     ap.add_argument("--local", default=None, help="copy data here before running (e.g. /content/data)")
     ap.add_argument("--steps", default="1,2a,2b")
     ap.add_argument("--fold", default="cross_trial_4-1_5s.csv")
+    ap.add_argument("--linear_fold", default="all", help="'all' = the 4 KUL folds")
     ap.add_argument("--overfit_steps", type=int, default=300)
     ap.add_argument("--no_download", action="store_true")
     a = ap.parse_args()
@@ -86,7 +87,7 @@ def main():
     py = sys.executable
     plan = {
         "1": [py, "recipe/01_inspect_data.py", "--data", str(kul), "--out", str(runs / "01_data")],
-        "2a": [py, "recipe/02_linear_baseline.py", "--data", str(kul), "--fold", a.fold,
+        "2a": [py, "recipe/02_linear_baseline.py", "--data", str(kul), "--fold", a.linear_fold,
                "--out", str(runs / "02_linear")],
         "2b": [py, "recipe/03_stage1_sanity.py", "--data", str(kul), "--fold", a.fold,
                "--out", str(runs / "03_stage1"), "--steps", str(a.overfit_steps)],
