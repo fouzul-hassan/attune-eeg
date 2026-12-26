@@ -11,7 +11,7 @@ hydra:
 seed: 777
 
 # dataset
-log_dir: ./logs
+log_dir: ./runs/trust_tse/DTU
 metadata_path: /data/DTU/metadata/cross_trial_4-1_5s.csv
 audio_dir: /data/DTU/audio
 eeg_dir: /data/DTU/EEG

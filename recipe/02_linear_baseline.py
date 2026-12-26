@@ -21,6 +21,9 @@ import h5py
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt, hilbert, resample_poly
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tblog  # noqa: E402
 
 FS = 64          # analysis rate (Hz)
 LAGS = np.arange(0, int(0.25 * FS) + 1)  # 0..250 ms, EEG after audio
@@ -92,6 +95,7 @@ def run():
     rng = np.random.default_rng(a.seed)
     data, out = Path(a.data), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    tb = tblog.writer(out, Path(a.fold).stem)
 
     rows = [l.split(",") for l in (data / "metadata" / a.fold).read_text().splitlines()]
     # trial table and window lists per (partition, subject)
@@ -150,6 +154,9 @@ def run():
                    test_shift=score(w, "test", s, "shift"),
                    test_zeros=score(w, "test", s, "zeros"))
         results[s] = res
+        for k in ("val", "test", "test_shift", "test_zeros"):
+            tb.add_scalar(f"linear/{k}_by_subject", res[k], int(s))
+        tb.add_scalar("linear/log10_lambda_by_subject", float(np.log10(lam)), int(s))
         print(f"S{s:>2}: lam {lam:g} val {vacc:5.1f}  test {res['test']:5.1f}  "
               f"shift {res['test_shift']:5.1f}  zeros {res['test_zeros']:5.1f}", flush=True)
 
@@ -160,6 +167,11 @@ def run():
     for k, (m, sd) in summ.items():
         print(f"  {k:11s} {m:5.1f} ({sd:.1f})")
     json.dump(dict(fold=a.fold, per_subject=results, summary=summ), open(out / f"{a.fold}.json", "w"), indent=1)
+    for k, (m, sd) in summ.items():
+        tb.add_scalar(f"linear/mean_{k}", m); tb.add_scalar(f"linear/std_{k}", sd)
+    tb.add_hparams({"fold": a.fold, "fs": FS, "max_lag_ms": int(LAGS[-1] * 1000 / FS)},
+                   {f"hparam/{k}": m for k, (m, _) in summ.items()}, run_name=".")
+    tb.close()
     return summ["test"][0]
 
 

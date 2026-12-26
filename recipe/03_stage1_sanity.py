@@ -26,6 +26,9 @@ from datasets import build_dataloader  # noqa: E402
 from loss import loss_nce              # noqa: E402
 from models import EEGEncoder, AudioEncoder  # noqa: E402
 from train import set_seed             # noqa: E402
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tblog  # noqa: E402
 
 
 def interp(eeg_emb, aud_emb):
@@ -43,6 +46,7 @@ def main():
     ap.add_argument("--steps", type=int, default=300)
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    tb = tblog.writer(out)
     data = Path(a.data)
 
     args = OmegaConf.load(Path(__file__).resolve().parents[1] / "config" / "config_KUL.yaml")
@@ -69,7 +73,7 @@ def main():
     ax[0].set_title("EEG window 0 (every 8th channel) exactly as fed to the encoder")
     ax[1].imshow(mel_att[0, 0].cpu().numpy(), aspect="auto", origin="lower"); ax[1].set_title("attended mel, window 0")
     ax[2].imshow(mel_ign[0, 0].cpu().numpy(), aspect="auto", origin="lower"); ax[2].set_title("ignored mel, window 0")
-    fig.tight_layout(); fig.savefig(out / "batch_before_net.png", dpi=110); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out / "batch_before_net.png", dpi=110); tblog.fig(tb, "stage1/batch_before_net", fig); plt.close(fig)
 
     enc_e, enc_a = EEGEncoder().to(dev), AudioEncoder().to(dev)
     n_e = sum(p.numel() for p in enc_e.parameters()); n_a = sum(p.numel() for p in enc_a.parameters())
@@ -84,6 +88,7 @@ def main():
             ze, za = enc_e(e), interp(enc_e(e), enc_a(ma))
             ls.append(loss_nce(ze, za, trials_per_batch=P, windows_per_trial=K).item())
             cos = (ze * za).sum(-1).mean(-1)
+    tb.add_scalar("stage1/loss_at_init", float(np.mean(ls))); tb.add_scalar("stage1/loss_at_init_expected", math.log(K))
     print(f"[b] loss@init {np.mean(ls):.4f} +- {np.std(ls):.4f}   expected ln(K)=ln({K})={math.log(K):.4f}"
           f"   mean cos(att) at init {cos.mean():.3f}")
 
@@ -97,6 +102,7 @@ def main():
             g = inp.grad.flatten(1).abs().sum(1)
             leak = (g > 0).nonzero().flatten().tolist()
             ok = leak == [3]
+            tb.add_text(f"stage1/dependency_{mode}_{name}", f"nonzero-grad inputs for output 3: {leak}; {'OK' if ok else 'BATCH MIXING'}")
             print(f"[c] {mode:5s} {name:5s} encoder: inputs with nonzero grad for output 3 -> "
                   f"{leak if len(leak) < 8 else f'{len(leak)} of {len(g)}'}  {'OK' if ok else 'BATCH MIXING'}")
 
@@ -122,6 +128,9 @@ def main():
                 A = torch.nn.functional.normalize(za, dim=-1).reshape(P, K, -1)
                 ret = (torch.matmul(E, A.transpose(1, 2)).argmax(-1) == torch.arange(K, device=dev)).float().mean().item()
             hist.append((step, loss.item(), acc, ret))
+            tb.add_scalar("stage1/overfit_loss", loss.item(), step)
+            tb.add_scalar("stage1/overfit_att_gt_ign", acc * 100, step)
+            tb.add_scalar("stage1/overfit_retrieval", ret * 100, step)
             print(f"[d] step {step:4d} loss {loss.item():.4f}  att>ign {acc*100:5.1f}%  within-trial retrieval {ret*100:5.1f}%",
                   flush=True)
         opt.zero_grad(); loss.backward(); opt.step()
@@ -130,7 +139,8 @@ def main():
     ax[0].plot(h[:, 0], h[:, 1]); ax[0].axhline(math.log(K), ls=":", c="gray"); ax[0].set_title("overfit one batch: loss")
     ax[1].plot(h[:, 0], h[:, 2] * 100, label="att>ign"); ax[1].plot(h[:, 0], h[:, 3] * 100, label="retrieval")
     ax[1].legend(); ax[1].set_title("accuracy (%)")
-    fig.tight_layout(); fig.savefig(out / "overfit_one_batch.png", dpi=110); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out / "overfit_one_batch.png", dpi=110); tblog.fig(tb, "stage1/overfit_one_batch", fig); plt.close(fig)
+    tb.close()
 
 
 if __name__ == "__main__":

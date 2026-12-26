@@ -18,6 +18,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import soundfile as sf
 from scipy.signal import welch, hilbert, butter, sosfiltfilt, resample_poly
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tblog  # noqa: E402
 
 COLS = ["part", "subject", "trial", "att_wav", "att_start", "c5",
         "ign_wav", "ign_start", "snr", "length"]
@@ -39,6 +42,7 @@ def main():
     a = ap.parse_args()
     data, out = Path(a.data), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    tb = tblog.writer(out)
     rep = []
     P = lambda *s: (print(*s), rep.append(" ".join(str(x) for x in s)))
 
@@ -121,7 +125,7 @@ def main():
     fig, ax = plt.subplots(figsize=(10, 3.5))
     ax.scatter([int(s[1:]) for s in subj_ids], sd, c=[int(r["trial"][3:]) for r in stats], cmap="viridis")
     ax.set_xlabel("subject"); ax.set_ylabel("EEG std (all channels)"); ax.set_title("Per-trial EEG scale (colour = trial)")
-    fig.tight_layout(); fig.savefig(out / "eeg_std_by_trial.png", dpi=120); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out / "eeg_std_by_trial.png", dpi=120); tblog.fig(tb, "data/eeg_std_by_trial", fig); plt.close(fig)
 
     # figure: 10 s raw snippet + PSD for one trial
     x = eeg[subjects[0]]["Tra1"][()] if "Tra1" in eeg[subjects[0]] else first[list(first.keys())[0]][()]
@@ -136,7 +140,7 @@ def main():
     ax[1].semilogy(f, pxx.mean(1)); ax[1].set_xlabel("Hz"); ax[1].set_title("Mean PSD (Welch)")
     for b in (1, 4, 8, 13, 30):
         ax[1].axvline(b, color="gray", lw=0.5, ls=":")
-    fig.tight_layout(); fig.savefig(out / "eeg_snippet_psd.png", dpi=120); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out / "eeg_snippet_psd.png", dpi=120); tblog.fig(tb, "data/eeg_snippet_psd", fig); plt.close(fig)
     P(f"PSD: power at 1-8 Hz vs 20-40 Hz ratio {pxx[(f>=1)&(f<=8)].mean()/pxx[(f>=20)&(f<=40)].mean():.1f}; "
       f"highest freq {f.max():.0f} Hz (Nyquist)")
 
@@ -194,11 +198,18 @@ def main():
     ax.plot(lg, att, label="attended"); ax.plot(lg, ign, label="ignored")
     ax.axvline(0, color="k", lw=0.5); ax.set_xlabel("lag (s), positive = EEG after audio")
     ax.set_ylabel("mean |r| over channels"); ax.legend(); ax.set_title("Envelope-EEG cross-correlation (1-8 Hz)")
-    fig.tight_layout(); fig.savefig(out / "envelope_xcorr.png", dpi=120); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out / "envelope_xcorr.png", dpi=120); tblog.fig(tb, "data/envelope_xcorr", fig); plt.close(fig)
+    for i, L in enumerate(lg):
+        tb.add_scalars("data/envelope_xcorr_by_lag_ms", {"attended": att[i], "ignored": ign[i]}, int(round(L * 1000)))
+    tb.add_scalar("data/xcorr_peak_attended", att.max()); tb.add_scalar("data/xcorr_peak_ignored", ign.max())
     P(f"peak |r| attended {att.max():.4f} at lag {lg[att.argmax()]:+.2f}s; "
       f"ignored {ign.max():.4f} at lag {lg[ign.argmax()]:+.2f}s; baseline (|lag|>0.4s) {att[np.abs(lg)>0.4].mean():.4f}")
 
     (out / "report.txt").write_text("\n".join(rep))
+    tblog.text(tb, "data/report", rep)
+    for i, r in enumerate(stats):
+        tb.add_scalar("data/eeg_trial_std", r["std"], i)
+    tb.close()
     print(f"\nwrote {out}/report.txt and figures")
 
 
