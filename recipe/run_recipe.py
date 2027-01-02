@@ -6,6 +6,7 @@
        1   recipe/01_inspect_data.py     become one with the data
        2a  recipe/02_linear_baseline.py  linear decoder + shifted/zero-EEG controls
        2b  recipe/03_stage1_sanity.py    loss@init, batch-mixing test, overfit one batch
+       3   recipe/04_margin_vs_error.py  go/no-go: confidence vs errors + listener-level risk control
 
 Outputs go to <repo>/runs/recipe/<step>/ (inside Drive on Colab, so they persist).
 
@@ -79,8 +80,17 @@ def main():
     kul = data_root / "KUL"
     if a.local:
         local = Path(a.local) / "KUL"
-        print(f"[data] copying {kul} -> {local}")
-        shutil.copytree(kul, local, dirs_exist_ok=True)
+        # fast local SSD copy for random reads; skip files already copied this session
+        n_copied = 0
+        for src in kul.rglob("*"):
+            if src.is_file():
+                dst = local / src.relative_to(kul)
+                if dst.exists() and dst.stat().st_size == src.stat().st_size:
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                n_copied += 1
+        print(f"[data] local copy {local}: {n_copied} file(s) copied, rest already present")
         kul = local
 
     runs = Path(a.runs)
@@ -91,6 +101,7 @@ def main():
                "--out", str(runs / "02_linear")],
         "2b": [py, "recipe/03_stage1_sanity.py", "--data", str(kul), "--fold", a.fold,
                "--out", str(runs / "03_stage1"), "--steps", str(a.overfit_steps)],
+        "3": [py, "recipe/04_margin_vs_error.py", "--data", str(kul), "--out", str(runs / "04_gate")],
     }
     for step in [s.strip() for s in a.steps.split(",") if s.strip()]:
         print(f"\n{'=' * 70}\n[step {step}] {' '.join(plan[step][1:2])}\n{'=' * 70}", flush=True)
